@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFS: Streets of Kiel</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial', sans-serif; user-select: none; }
+        
+        /* 3D Canvas should be at the back */
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* UI Elements */
+        #ui-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 100; }
+        
+        /* Intro Screen */
+        #intro-screen {
+            position: absolute; width: 100%; height: 100%; 
+            background: #000; display: flex; justify-content: center; align-items: center;
+            z-index: 1000; /* High z-index to be on top */
+            background-size: cover;
+            background-position: center;
+            pointer-events: auto; /* Ensure clicks work */
+            transition: opacity 0.5s;
+        }
+        
+        /* Text Styles */
+        .nfs-font {
+            font-family: 'Impact', sans-serif;
+            font-style: italic;
+            text-transform: uppercase;
+            text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;
+        }
+
+        #countdown {
+            font-size: 15vw;
+            color: #ffcc00; /* NFS Yellow */
+            position: absolute;
+            top: 30%; /* Position on the "hood" */
+            opacity: 0;
+            transition: transform 0.2s;
+            pointer-events: none;
+            z-index: 1002;
+            text-shadow: 0 0 20px rgba(255, 204, 0, 0.5);
+        }
+
+        #start-btn {
+            position: relative;
+            z-index: 1001; /* Above intro screen bg */
+            pointer-events: auto;
+            padding: 15px 40px;
+            font-size: 24px;
+            background: linear-gradient(45deg, #ff00de, #00ffcc);
+            border: none;
+            color: white;
+            cursor: pointer;
+            text-transform: uppercase;
+            font-weight: bold;
+            box-shadow: 0 0 20px rgba(0, 255, 204, 0.5);
+            transform: skew(-10deg);
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        #start-btn:hover {
+            transform: skew(-10deg) scale(1.1);
+            box-shadow: 0 0 30px rgba(0, 255, 204, 0.8);
+        }
+
+        #start-btn:active {
+            transform: skew(-10deg) scale(0.95);
+        }
+
+        /* HUD */
+        #hud { display: none; width: 100%; height: 100%; }
+        
+        #timer-box {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            color: #fff; font-size: 40px; font-weight: bold;
+            background: rgba(0,0,0,0.5); padding: 5px 20px;
+            border-bottom: 3px solid #ff00de;
+        }
+
+        #location {
+            position: absolute; top: 20px; left: 20px;
+            color: #00ffcc; font-size: 18px; letter-spacing: 2px;
+        }
+
+        #lives-box {
+            position: absolute; top: 20px; right: 20px;
+            color: #ff3333; font-size: 24px; text-align: right;
+        }
+
+        /* Cockpit View Overlay */
+        #cockpit-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 100%; /* Cover full screen to center it properly, but image position is bottom */
+            background-size: cover; 
+            background-position: center bottom;
+            background-repeat: no-repeat;
+            z-index: 50;
+            display: none;
+            pointer-events: none;
+            /* Mask to try and make windshield transparent if it's a solid JPG */
+            /* Note: A real PNG with transparency is best, but this helps blending */
+            mix-blend-mode: normal; 
+        }
+
+        /* Result Screen */
+        #result-screen {
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            flex-direction: column; justify-content: center; align-items: center;
+            z-index: 2000; pointer-events: auto;
+        }
+        
+        #result-title { font-size: 80px; margin-bottom: 20px; }
+        .win { color: #00ffcc; text-shadow: 0 0 20px #00ffcc; }
+        .lose { color: #ff0055; text-shadow: 0 0 20px #ff0055; }
+
+        #restart-btn {
+            pointer-events: auto;
+            padding: 15px 40px;
+            font-size: 24px;
+            background: #fff; color: #000; border: none;
+            cursor: pointer; font-weight: bold; text-transform: uppercase;
+            transform: skew(-10deg);
+        }
+        
+        #restart-btn:hover {
+            background: #ccc;
+        }
+
+        /* Vibrating effect for engine */
+        .shaking { animation: shake 0.1s infinite; }
+        @keyframes shake {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(3px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(3px, 1px) rotate(-1deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(1px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Intro Screen -->
+    <div id="intro-screen">
+        <button id="start-btn" class="nfs-font">START ENGINE</button>
+        <div id="countdown" class="nfs-font">3</div>
+    </div>
+
+    <!-- UI Overlay -->
+    <div id="ui-container">
+        <div id="hud">
+            <div id="location" class="nfs-font">LOC: KIEL, GERMANY<br><span style="font-size:12px; opacity:0.7">DISTRICT: ALTSTADT</span></div>
+            <div id="timer-box" class="nfs-font">60.00</div>
+            <div id="lives-box" class="nfs-font">CRASHES: <span id="crash-count">0</span>/3</div>
+        </div>
+    </div>
+
+    <!-- Cockpit Image Overlay -->
+    <div id="cockpit-overlay"></div>
+
+    <!-- Result Screen -->
+    <div id="result-screen">
+        <div id="result-title" class="nfs-font"></div>
+        <button id="restart-btn" onclick="location.reload()">RESTART RACE</button>
+    </div>
+
+    <!-- Audio (Simulated via JS AudioContext to avoid file dependencies) -->
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // --- Game Configuration ---
+        const CONFIG = {
+            totalTime: 60,
+            maxCrashes: 3,
+            speed: 0,
+            baseSpeed: 1.5,
+            maxSpeed: 3.0,
+            laneWidth: 10, // Width of road lanes
+            worldCurvature: 0.001
+        };
+
+        let gameState = {
+            active: false,
+            timeLeft: CONFIG.totalTime,
+            crashes: 0,
+            score: 0
+        };
+
+        // --- Image Setup ---
+        // Setting images directly for local project structure
+        
+        const introScreen = document.getElementById('intro-screen');
+        const cockpitOverlay = document.getElementById('cockpit-overlay');
+
+        // Intro with gradient for text readability + car1.png
+        introScreen.style.backgroundImage = "linear-gradient(rgba(0,0,0,0.3), rgba(0,0,0,0.3)), url('car1.png')"; 
+        
+        // Cockpit view with car.png
+        cockpitOverlay.style.backgroundImage = "url('car.png')";
+
+
+        // --- Audio Context (Synthesizer) ---
+        let audioCtx;
+        let engineOsc;
+        let beatInterval;
+
+        function initAudio() {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            } catch (e) { console.log("Audio not supported"); }
+        }
+
+        function playSound(type) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+
+            if (type === 'beep') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.1);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            } else if (type === 'go') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.linearRampToValueAtTime(600, now + 0.5);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0, now + 1.0);
+                osc.start(now);
+                osc.stop(now + 1.0);
+            } else if (type === 'crash') {
+                const bufferSize = audioCtx.sampleRate * 0.5;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+                
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+                const noiseGain = audioCtx.createGain();
+                noise.connect(noiseGain);
+                noiseGain.connect(audioCtx.destination);
+                noiseGain.gain.setValueAtTime(0.5, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                noise.start(now);
+            }
+        }
+
+        function startEngineSound() {
+            if (!audioCtx) return;
+            engineOsc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            engineOsc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            engineOsc.type = 'sawtooth';
+            engineOsc.frequency.value = 50; // Idle
+            gain.gain.value = 0.05;
+            engineOsc.start();
+            
+            // Loop for simple hip-hop beat
+            let beatStep = 0;
+            beatInterval = setInterval(() => {
+                if(!gameState.active) return;
+                const t = audioCtx.currentTime;
+                const kick = audioCtx.createOscillator();
+                const kg = audioCtx.createGain();
+                kick.connect(kg);
+                kg.connect(audioCtx.destination);
+                
+                if (beatStep % 4 === 0) { // Kick
+                    kick.frequency.setValueAtTime(150, t);
+                    kick.frequency.exponentialRampToValueAtTime(0.01, t + 0.5);
+                    kg.gain.setValueAtTime(0.3, t);
+                    kg.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
+                    kick.start(t);
+                    kick.stop(t + 0.5);
+                } else if (beatStep % 4 === 2) { // Snare-ish
+                    const snare = audioCtx.createOscillator();
+                    snare.type = 'triangle';
+                    snare.frequency.setValueAtTime(200, t);
+                    const sg = audioCtx.createGain();
+                    snare.connect(sg);
+                    sg.connect(audioCtx.destination);
+                    sg.gain.setValueAtTime(0.1, t);
+                    sg.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
+                    snare.start(t);
+                    snare.stop(t + 0.2);
+                }
+                beatStep++;
+            }, 500); // 120 BPM-ish
+        }
+
+        function updateEnginePitch() {
+            if(engineOsc && audioCtx) {
+                // Pitch goes up with speed
+                engineOsc.frequency.linearRampToValueAtTime(50 + (CONFIG.speed * 40), audioCtx.currentTime + 0.1);
+            }
+        }
+
+        function stopAudio() {
+            if (engineOsc) engineOsc.stop();
+            if (beatInterval) clearInterval(beatInterval);
+        }
+
+        // --- Three.js Setup ---
+        const scene = new THREE.Scene();
+        // Dark blue fog for that night/rain vibe
+        scene.fog = new THREE.FogExp2(0x050510, 0.02);
+        
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); 
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.domElement.style.position = 'absolute';
+        renderer.domElement.style.top = '0';
+        renderer.domElement.style.zIndex = '1';
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0x404040, 2); 
+        scene.add(ambientLight);
+        
+        const streetLight = new THREE.DirectionalLight(0xffffff, 0.5);
+        streetLight.position.set(0, 10, 0);
+        scene.add(streetLight);
+
+        // --- Intro Logic ---
+        const startBtn = document.getElementById('start-btn');
+        const countdownEl = document.getElementById('countdown');
+        const hud = document.getElementById('hud');
+
+        function handleStart() {
+            initAudio();
+            startBtn.style.display = 'none';
+            startSequence();
+        }
+
+        startBtn.addEventListener('click', handleStart);
+        startBtn.addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            handleStart();
+        });
+
+        function startSequence() {
+            let count = 3;
+            countdownEl.style.opacity = 1;
+            
+            const timer = setInterval(() => {
+                playSound('beep');
+                countdownEl.style.transform = "scale(1.5)";
+                setTimeout(() => countdownEl.style.transform = "scale(1)", 100);
+                
+                if (count > 0) {
+                    countdownEl.innerText = count;
+                    count--;
+                } else {
+                    countdownEl.innerText = "GO!";
+                    playSound('go');
+                    clearInterval(timer);
+                    setTimeout(() => {
+                        // Start Game
+                        introScreen.style.opacity = 0;
+                        setTimeout(() => { introScreen.style.display = 'none'; }, 500);
+                        startGame();
+                    }, 1000);
+                }
+            }, 1000);
+        }
+
+        // --- Game Objects ---
+        
+        // 1. Road
+        const roadGeo = new THREE.PlaneGeometry(20, 400);
+        const roadMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.8 });
+        const road = new THREE.Mesh(roadGeo, roadMat);
+        road.rotation.x = -Math.PI / 2;
+        road.position.z = -100;
+        scene.add(road);
+
+        const stripeGeo = new THREE.PlaneGeometry(0.5, 400);
+        const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const stripes = new THREE.Mesh(stripeGeo, stripeMat);
+        stripes.rotation.x = -Math.PI / 2;
+        stripes.position.y = 0.05;
+        stripes.position.z = -100;
+        scene.add(stripes);
+
+        // 2. City Buildings
+        const buildings = [];
+        const buildingGeo = new THREE.BoxGeometry(5, 20, 5);
+        const buildingMat = new THREE.MeshLambertMaterial({ color: 0x333333 });
+        
+        for (let i = 0; i < 40; i++) {
+            const b = new THREE.Mesh(buildingGeo, buildingMat);
+            b.position.x = (Math.random() > 0.5 ? 1 : -1) * (12 + Math.random() * 5);
+            b.position.z = -i * 10;
+            b.scale.y = 1 + Math.random() * 3; 
+            scene.add(b);
+            buildings.push(b);
+        }
+
+        // 3. Obstacles (Cats)
+        const obstacles = [];
+        
+        // Функция для создания простой модели кота из примитивов
+        function createCatModel() {
+            const catGroup = new THREE.Group();
+            
+            const material = new THREE.MeshLambertMaterial({ color: 0xffaa00 }); // Рыжий кот
+            const darkMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 });
+
+            // Туловище
+            const bodyGeo = new THREE.CylinderGeometry(0.8, 0.8, 2.5, 12);
+            const body = new THREE.Mesh(bodyGeo, material);
+            body.rotation.x = Math.PI / 2;
+            body.position.y = 0.8;
+            catGroup.add(body);
+
+            // Голова
+            const headGeo = new THREE.SphereGeometry(1, 16, 16);
+            const head = new THREE.Mesh(headGeo, material);
+            head.position.set(0, 1.2, 1.5);
+            catGroup.add(head);
+
+            // Уши
+            const earGeo = new THREE.ConeGeometry(0.3, 0.6, 4);
+            const earLeft = new THREE.Mesh(earGeo, material);
+            earLeft.position.set(-0.5, 2.0, 1.2);
+            earLeft.rotation.z = 0.3;
+            earLeft.rotation.y = -0.2;
+            catGroup.add(earLeft);
+            
+            const earRight = new THREE.Mesh(earGeo, material);
+            earRight.position.set(0.5, 2.0, 1.2);
+            earRight.rotation.z = -0.3;
+            earRight.rotation.y = 0.2;
+            catGroup.add(earRight);
+
+            // Глаза
+            const eyeGeo = new THREE.SphereGeometry(0.15, 8, 8);
+            const eyeLeft = new THREE.Mesh(eyeGeo, darkMaterial);
+            eyeLeft.position.set(-0.3, 1.4, 2.3);
+            catGroup.add(eyeLeft);
+            
+            const eyeRight = new THREE.Mesh(eyeGeo, darkMaterial);
+            eyeRight.position.set(0.3, 1.4, 2.3);
+            catGroup.add(eyeRight);
+            
+            // Масштабируем всю группу
+            catGroup.scale.set(1, 1, 1);
+            return catGroup;
+        }
+
+        function spawnObstacle() {
+            if (!gameState.active) return;
+            const obs = createCatModel();
+            obs.position.z = -150; 
+            const lane = Math.floor(Math.random() * 3) - 1; 
+            obs.position.x = lane * 4; 
+            obs.position.y = 0; // Кот стоит на земле
+            // Случайный поворот, чтобы они смотрели в разные стороны
+            obs.rotation.y = (Math.random() - 0.5) * 1;
+            scene.add(obs);
+            obstacles.push(obs);
+        }
+
+        // 4. Rain Particles
+        const rainGeo = new THREE.BufferGeometry();
+        const rainCount = 1000;
+        const rainPositions = new Float32Array(rainCount * 3);
+        for(let i=0; i<rainCount*3; i++) {
+            rainPositions[i] = (Math.random() - 0.5) * 100;
+        }
+        rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+        const rainMat = new THREE.PointsMaterial({ color: 0xaaaaaa, size: 0.2, transparent: true });
+        const rainSystem = new THREE.Points(rainGeo, rainMat);
+        scene.add(rainSystem);
+
+
+        // --- Player Controls ---
+        const player = { x: 0, targetX: 0 };
+        document.addEventListener('keydown', (e) => {
+            if (!gameState.active) return;
+            if (e.key === 'ArrowLeft') player.targetX -= 4;
+            if (e.key === 'ArrowRight') player.targetX += 4;
+            player.targetX = Math.max(-6, Math.min(6, player.targetX));
+        });
+
+        document.addEventListener('touchstart', (e) => {
+            if (!gameState.active) return;
+            const touchX = e.touches[0].clientX;
+            if (touchX < window.innerWidth / 2) player.targetX -= 4;
+            else player.targetX += 4;
+            player.targetX = Math.max(-6, Math.min(6, player.targetX));
+        });
+
+
+        // --- Game Logic ---
+        function startGame() {
+            gameState.active = true;
+            hud.style.display = 'block';
+            cockpitOverlay.style.display = 'block';
+            cockpitOverlay.classList.add('shaking'); 
+            
+            // Camera position
+            camera.position.set(0, 3, 5); 
+            camera.rotation.x = -0.1;
+
+            startEngineSound();
+
+            const timerInterval = setInterval(() => {
+                if (!gameState.active) {
+                    clearInterval(timerInterval);
+                    return;
+                }
+                gameState.timeLeft -= 0.1;
+                document.getElementById('timer-box').innerText = gameState.timeLeft.toFixed(2);
+
+                if (gameState.timeLeft <= 0) {
+                    endGame(true);
+                }
+            }, 100);
+
+            setInterval(() => {
+                if(Math.random() > 0.5) spawnObstacle();
+            }, 1500);
+        }
+
+        function endGame(win) {
+            gameState.active = false;
+            stopAudio();
+            cockpitOverlay.classList.remove('shaking');
+            
+            const resScreen = document.getElementById('result-screen');
+            const resTitle = document.getElementById('result-title');
+            
+            resScreen.style.display = 'flex';
+            if (win) {
+                resTitle.innerText = "YOU WIN";
+                resTitle.className = "nfs-font win";
+            } else {
+                resTitle.innerText = "GAME OVER";
+                resTitle.className = "nfs-font lose";
+                playSound('crash');
+            }
+        }
+
+        function triggerCrash() {
+            playSound('crash');
+            gameState.crashes++;
+            document.getElementById('crash-count').innerText = gameState.crashes;
+            
+            cockpitOverlay.style.filter = "hue-rotate(90deg) blur(5px)";
+            setTimeout(() => cockpitOverlay.style.filter = "none", 200);
+
+            if (gameState.crashes >= CONFIG.maxCrashes) {
+                endGame(false);
+            }
+        }
+
+        // --- Main Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (gameState.active) {
+                if (CONFIG.speed < CONFIG.maxSpeed) CONFIG.speed += 0.02;
+            } else {
+                if (CONFIG.speed > 0) CONFIG.speed -= 0.05;
+            }
+
+            updateEnginePitch();
+
+            stripes.position.z += CONFIG.speed;
+            if(stripes.position.z > 0) stripes.position.z = -100; 
+
+            buildings.forEach(b => {
+                b.position.z += CONFIG.speed;
+                if (b.position.z > 10) { 
+                    b.position.z = -300; 
+                }
+            });
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obs = obstacles[i];
+                obs.position.z += CONFIG.speed;
+
+                // Collision Detection (adjusted for cat model size)
+                if (obs.position.z > 0 && obs.position.z < 5) {
+                    const dx = Math.abs(obs.position.x - player.x);
+                    // Немного уменьшил радиус коллизии, чтобы соответствовать модели кота
+                    if (dx < 2.2) { 
+                        triggerCrash();
+                        scene.remove(obs);
+                        obstacles.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                if (obs.position.z > 10) {
+                    scene.remove(obs);
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            const positions = rainSystem.geometry.attributes.position.array;
+            for(let i=1; i<positions.length; i+=3) {
+                positions[i] -= 1 + Math.random(); 
+                positions[i+2] += CONFIG.speed; 
+                if(positions[i] < 0) positions[i] = 20; 
+                if(positions[i+2] > 10) positions[i+2] = -50;
+            }
+            rainSystem.geometry.attributes.position.needsUpdate = true;
+
+
+            player.x += (player.targetX - player.x) * 0.1;
+            camera.position.x = player.x * 0.5; 
+            
+            cockpitOverlay.style.transform = `translateX(${-player.x * 2}px)`;
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+</html>
